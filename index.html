@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Викторина по вопросам</title>
+<meta name="description" content="Креативная викторина: у каждого вопроса своя картинка. Красивое поэтапное раскрытие. Ручной переход между вопросами, прогресс, сохранение, мобильная адаптация. Фоновое видео на весь экран."/>
+<style>
+  :root{
+    --bg:#0f1b2b; --panel:#13243a; --text:#eaf0f8; --muted:#b7c3d6; --accent:#49b6ff; --gold:#d4af37;
+    --ok:#35d07f; --err:#ff6b6b; --shadow:0 16px 36px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0; font:18px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu; color:var(--text); background:var(--bg)}
+  /* === Фоновое видео === */
+  .bgvideo{position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2; pointer-events:none; filter:brightness(.35) saturate(1.12);}
+  /* затемняющий градиент поверх видео, под контентом */
+  .bgoverlay{position:fixed; inset:0; z-index:-1; pointer-events:none; background:
+    radial-gradient(1200px 800px at 20% -10%, rgba(24,49,79,.55) 0%, rgba(24,49,79,.0) 60%),
+    linear-gradient(180deg, rgba(2,8,15,.45), rgba(2,8,15,.75));}
+
+  .app{min-height:100%; display:grid; grid-template-rows:auto 1fr auto}
+  header{position:sticky; top:0; z-index:5; background:linear-gradient(180deg, rgba(15,27,43,.9), rgba(15,27,43,.6)); backdrop-filter:saturate(140%) blur(6px); border-bottom:1px solid rgba(255,255,255,.06)}
+  .wrap{max-width:1000px; margin:0 auto; padding:14px 16px}
+  .title{display:flex; align-items:center; gap:10px; font-weight:800}
+  .title .ring{width:30px; height:30px; border-radius:50%; background:conic-gradient(from -90deg, var(--gold) 0 var(--p), rgba(255,255,255,.08) var(--p) 100%); box-shadow:inset 0 0 0 4px rgba(255,255,255,.06)}
+  .title small{color:var(--muted)}
+
+  .stage{position:relative; display:grid; grid-template-columns:1.1fr .9fr; gap:16px; padding:16px}
+  @media (max-width:900px){.stage{grid-template-columns:1fr; gap:12px; padding:12px}}
+
+  .board{position:relative; border-radius:20px; overflow:hidden; background:#0a1524; box-shadow:var(--shadow); min-height:340px}
+  .img{position:absolute; inset:0; background:#000 center/cover no-repeat; filter:blur(var(--blur,18px)) saturate(1.05) contrast(1.02); transform:scale(1.02)}
+  .veil{position:absolute; inset:0; background:repeating-linear-gradient(135deg, rgba(0,0,0,.28) 0 12px, rgba(0,0,0,.36) 12px 24px); mix-blend-mode:multiply; opacity:var(--veil, .75); transition:opacity .6s ease}
+  .tiles{position:absolute; inset:0; display:grid; grid-template-columns:repeat(var(--cols,6),1fr); grid-auto-rows:1fr}
+  .tile{border-radius:6px; background:rgba(10,21,36,.88); outline:1px solid rgba(255,255,255,.04); box-shadow:inset 0 0 0 1px rgba(0,0,0,.5); transition:transform .35s ease, opacity .35s ease}
+  .tile.open{opacity:0; transform:scale(1.04)}
+  .badge{position:absolute; left:12px; top:12px; background:rgba(0,0,0,.55); color:#fff; font-weight:700; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.12)}
+
+  .panel{border-radius:20px; padding:18px; background:linear-gradient(180deg, rgba(19,36,58,.9), rgba(19,36,58,.8)), radial-gradient(1200px 800px at 120% -10%, rgba(73,182,255,.15) 0, transparent 60%); box-shadow:var(--shadow)}
+  .question{font-size:26px; margin:6px 0 14px; font-weight:800; letter-spacing:.2px; animation:fadeUp .5s ease both}
+  .options{display:grid; gap:12px}
+  .btn{display:flex; gap:10px; align-items:center; width:100%; border:1px solid rgba(255,255,255,.1); background:#0f2036; color:var(--text); padding:14px 16px; border-radius:16px; font-weight:700; font-size:19px; cursor:pointer; transition:transform .06s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease; opacity:0; transform:translateY(8px);}
+  .btn.show{opacity:1; transform:none}
+  .btn:hover{box-shadow:0 6px 18px rgba(0,0,0,.25); border-color:rgba(255,255,255,.2)}
+  .btn:active{transform:translateY(1px)}
+  .btn.ok{border-color:rgba(53,208,127,.8); background:linear-gradient(180deg, rgba(53,208,127,.18), rgba(53,208,127,.05))}
+  .btn.err{border-color:rgba(255,107,107,.85); background:linear-gradient(180deg, rgba(255,107,107,.18), rgba(255,107,107,.06))}
+
+  .muted{color:var(--muted)}
+  .progress{margin-top:12px; font-size:15px; display:flex; justify-content:space-between; align-items:center}
+  .bar{height:10px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden}
+  .bar>i{display:block; height:100%; width:0; background:linear-gradient(90deg, var(--gold), #ffd166)}
+
+  .toolbar{display:flex; gap:10px; flex-wrap:wrap; margin-top:12px}
+  .pill{border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); padding:10px 12px; border-radius:999px; font-size:15px}
+  .actions{margin-left:auto; display:flex; gap:10px}
+  .ghost{background:transparent; border:1px dashed rgba(255,255,255,.25)}
+  .cta{background:linear-gradient(180deg, rgba(212,175,55,.22), rgba(212,175,55,.08)); border-color:rgba(212,175,55,.6); box-shadow:0 10px 24px rgba(212,175,55,.18)}
+
+  footer{padding:14px 16px; color:var(--muted); text-align:center; font-size:15px}
+
+  /* Toast */
+  .toast{position:fixed; left:50%; bottom:20px; transform:translateX(-50%) translateY(20px); background:#0b1a2b; border:1px solid rgba(255,255,255,.12); color:#fff; padding:12px 16px; border-radius:12px; opacity:0; pointer-events:none; transition:opacity .25s ease, transform .25s ease; z-index:20}
+  .toast.show{opacity:1; transform:translateX(-50%)}
+
+  /* Fireworks */
+  canvas.fireworks{position:fixed; inset:0; pointer-events:none; z-index:15}
+
+  /* Animations */
+  @keyframes fadeUp{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+</style>
+</head>
+<body>
+<!-- === Фоновое видео на весь экран === -->
+<video class="bgvideo" id="bgvid" autoplay muted loop playsinline preload="auto" poster="img/Bg1.jpg">
+  <source src="video/bg.webm" type="video/webm" />
+  <source src="video/EAT THE CAT (OFFICIAL MUSIC VIDEO).mp4" type="video/mp4" />
+</video>
+<div class="bgoverlay" aria-hidden="true"></div>
+
+<div class="app">
+  <header>
+    <div class="wrap title">
+      <div class="ring" id="ring" style="--p:0%"></div>
+      <div>Викторина по вопросам <small id="progressText" class="muted">0/0</small></div>
+      <div class="actions" style="margin-left:auto">
+        <button class="pill ghost" id="restartBtn" title="Начать заново (R)">↺ Сброс</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap stage">
+    <!-- Левая часть: картинка + плитки (для конкретного вопроса) -->
+    <section class="board" id="board" aria-label="Сцена с картинкой">
+      <div class="img" id="img"></div>
+      <div class="veil" id="veil"></div>
+      <div class="tiles" id="tiles" style="--cols:6"></div>
+      <div class="badge" id="badge">🔒 0% раскрыто</div>
+    </section>
+
+    <!-- Правая часть: тест -->
+    <section class="panel" aria-live="polite">
+      <div class="muted" style="font-size:14px; display:flex; gap:8px; align-items:center; margin-bottom:6px">
+        <span>Режим: <b>Ручной переход</b></span>
+        <span class="pill" title="Горячие клавиши: 1–4, Enter, R">⌨ 1–4 / Enter / R</span>
+      </div>
+      <div id="qText" class="question">…</div>
+      <div id="opts" class="options"></div>
+      <div class="progress">
+        <div class="muted" id="step">Вопрос 1</div>
+        <div class="bar" style="width:60%"><i id="bar"></i></div>
+      </div>
+      <div class="toolbar">
+        <span class="pill" id="hint" style="display:none"></span>
+        <div class="actions">
+          <button class="pill cta" id="nextBtn" title="Следующий вопрос (Enter)">Дальше →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    С уважением к каждому учащемуся — от учителя истории. Сайт разработан в учебных целях.
+  </footer>
+</div>
+
+<canvas class="fireworks" id="fx"></canvas>
+<div class="toast" id="toast"></div>
+
+<script>
+// =================== НАСТРОЙКИ СЕТКИ =====================================
+const GRID_COLS = 6;           // столбцы тайлов (5–8 оптимально)
+const GRID_ROWS = 4;           // строки тайлов (3–6 оптимально)
+const REVEAL_INTERVAL = 26;    // скорость последовательного открытия тайлов (мс)
+
+// =================== ВОПРОСЫ С КАРТИНКАМИ ================================
+// =================== ВОПРОСЫ С КАРТИНКАМИ ================================
+const DEFAULT_IMG = 'img/Bg1.jpg';
+const QUESTIONS = [
+  // 1) Мона Лиза — была раньше
+  {
+    img: 'img/M1.jpg',
+    text: 'Эта картина Леонардо да Винчи изображает женщину с загадочной улыбкой. Как она называется?',
+    options: ['«Тайная вечеря»', '«Мона Лиза»', '«Рождение Венеры»', '«Сотворение Адама»'],
+    correct: 1
+  },
+
+  // 2) Гелиоцентризм — Коперник (было)
+  {
+    img: 'img/N1.png',
+    text: 'Этот учёный создал гелиоцентрическую модель Вселенной: Земля вращается вокруг Солнца. Кто он?',
+    options: ['Галилео Галилей', 'Николай Коперник', 'Иоганн Кеплер', 'Джордано Бруно'],
+    correct: 1
+  },
+
+  // 3) Печатный станок — Гутенберг (было)
+  {
+    img: 'img/G1.jpg',
+    text: 'Это изобретение XV века сделало книги массовыми и разогнало идеи Возрождения по Европе. Что это и кто создал?',
+    options: [
+      'Телескоп — Галилео Галилей',
+      'Печатный станок — Иоганн Гутенберг',
+      'Астролябия — Николай Коперник',
+      'Паровая машина — Джеймс Уатт'
+    ],
+    correct: 1
+  },
+
+  // 4) «Сотворение Адама» (было)
+  {
+    img: 'img/R1.jpg',
+    text: 'Фреска с Богом-Творцом, протягивающим руку к Адаму, — символ искусства Возрождения. Как называется?',
+    options: ['«Тайная вечеря»', '«Сотворение Адама»', '«Школа Афин»', '«Битва при Сан-Романо»'],
+    correct: 1
+  },
+
+  // 5) Телескоп (было)
+  {
+    img: 'img/Tl1.jpg',
+    text: 'Этот прибор впервые позволил астрономам подробно наблюдать планеты и звёзды. Что это?',
+    options: ['Телескоп', 'Микроскоп', 'Барометр', 'Компас'],
+    correct: 0
+  },
+
+  // 6) Анатомический рисунок — Леонардо (было)
+  {
+    img: '',
+    text: 'Этот анатомический рисунок принадлежит художнику и учёному Возрождения, детально изучавшему мускулатуру человека. Кто он?',
+    options: ['Микеланджело', 'Леонардо да Винчи', 'Рафаэль Санти', 'Донателло'],
+    correct: 1
+  },
+
+  // 7) Наполеон (было)
+  {
+    img: 'img/Na1.jpg',
+    text: 'Этот французский император начала XIX века вёл завоевательные войны в Европе и был сослан на остров Святой Елены. Кто он?',
+    options: ['Людовик XVI', 'Отто фон Бисмарк', 'Наполеон Бонапарт', 'Карл XII'],
+    correct: 2
+  },
+
+  // 8) Первая мировая (было)
+  {
+    img: 'img/WW1.jpg',
+    text: 'Крупнейший вооружённый конфликт 1914–1918 гг., начавшийся после убийства эрцгерцога Франца Фердинанда. Что это?',
+    options: ['Первая мировая война', 'Вторая мировая война', 'Франко-прусская война', 'Русско-японская война'],
+    correct: 0
+  },
+
+  // 9) Версальский договор (было)
+  {
+    img: 'img/VA1.jpg',
+    text: 'Документ 1919 года, закрепивший условия окончания Первой мировой и установивший новые границы в Европе.',
+    options: ['Версальский договор', 'Устав Лиги Наций', 'Конституция США', 'Мюнхенское соглашение'],
+    correct: 0
+  },
+
+  // 10) Шекспир (было)
+  {
+    img: 'img/Sh1.jpg',
+    text: 'Кто является автором пьесы «Гамлет»?',
+    options: ['Галилео Галилей', 'Николай Коперник', 'Уильям Шекспир', 'Мигель де Сервантес'],
+    correct: 2
+  },
+
+  // 11) Где зародился гуманизм (было)
+  {
+    img: 'img/ITA1.jpg',
+    text: 'Где зародился гуманизм как мировоззрение эпохи Возрождения?',
+    options: ['Италия', 'Румыния', 'Франция', 'Англия'],
+    correct: 0
+  },
+
+  // 12) Телеграф (было)
+  {
+    img: 'img/TAL1.jpg',
+    text: 'Это изобретение XIX века впервые позволило передавать сообщения на большие расстояния электрическими сигналами (часто — азбукой Морзе).',
+    options: ['Радио', 'Телефон', 'Телеграф', 'Телевизор'],
+    correct: 2
+  },
+
+  // === НОВОЕ ИЗ 8–10 ФАЙЛОВ (без дублей) ===
+
+  // 13) «Девушка с жемчужной серёжкой» — Вермеер
+  {
+    img: 'img/V.jpg',
+    text: 'Картина с девушкой в тюрбане, повернувшейся через плечо, — её часто называют «голландской Моной Лизой». Что это за картина?',
+    options: [
+      '«Мона Лиза» — Леонардо да Винчи',
+      '«Девушка с жемчужной серёжкой» — Ян Вермеер',
+      '«Портрет Адели Блох-Бауэр» — Густав Климт',
+      '«Дама с горностаем» — Леонардо да Винчи'
+    ],
+    correct: 1
+  },
+
+  // 14) Томас Мор — «Утопия»
+  {
+    img: 'img/T.jpg',
+    text: 'Этот мыслитель Ренессанса был казнён за отказ признать короля главой церкви. Автор книги «Утопия». Кто он?',
+    options: ['Эразм Роттердамский', 'Томас Мор', 'Мартин Лютер', 'Фрэнсис Бэкон'],
+    correct: 1
+  },
+
+  // 15) Латинский язык — постепенно вытеснялся
+  {
+    img: 'img/LA1.jpg',
+    text: 'Какой язык начал постепенно исчезать как разговорный в Европе по мере расцвета Нового времени (уступая национальным языкам и оставаясь научно-церковным)?',
+    options: ['Французский', 'Латинский', 'Испанский', 'Немецкий'],
+    correct: 1
+  },
+
+  // 16) Микеланджело — «Давид»
+  {
+    img: 'img/DA1.jpg',
+    text: 'Чем прежде всего знаменит Микеланджело среди шедевров скульптуры?',
+    options: ['Автор романа «Дон Кихот»', 'Автор пьесы «Король Лир»', 'Создатель статуи «Давид»', 'Создатель «Девушки с жемчужной серёжкой»'],
+    correct: 2
+  }
+];
+
+
+// =================== ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ===============================
+let state = { i:0, solved:0, total:QUESTIONS.length };
+let lock = false; // блокировка во время анимации
+const LS_KEY = `guess-quiz:v4`;
+
+// =================== УТИЛИТЫ =============================================
+const $ = (sel,root=document)=>root.querySelector(sel);
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 1500); }
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
+function load(){ try{ const s=JSON.parse(localStorage.getItem(LS_KEY)); if(s && typeof s.i==='number' && s.total===QUESTIONS.length){ state={...state, ...s}; } }catch(e){} }
+
+// =================== КАРТИНКА И ПЛИТКИ (НА КАЖДЫЙ ВОПРОС) ================
+let tilesOpen=0, tilesTotal=GRID_COLS*GRID_ROWS;
+function setupBoardForQuestion(){
+  tilesOpen=0; tilesTotal=GRID_COLS*GRID_ROWS;
+  const q = QUESTIONS[state.i];
+  const imgUrl = q.img || DEFAULT_IMG;
+  $('#img').style.backgroundImage = `url('${imgUrl}')`;
+  $('#board').style.setProperty('--blur','18px');
+  $('#board').style.setProperty('--veil','.75');
+  const tiles=$('#tiles'); tiles.style.setProperty('--cols', GRID_COLS); tiles.innerHTML='';
+  for(let r=0;r<GRID_ROWS;r++) for(let c=0;c<GRID_COLS;c++){
+    const i=document.createElement('div'); i.className='tile'; tiles.appendChild(i);
+  }
+  updateRevealBadge();
+}
+
+function updateRevealBadge(){
+  const p = tilesOpen / tilesTotal; // 0..1
+  const blur = 18 - 14*p; // 18 -> 4
+  const veil = .75 - .65*p; // .75 -> .10
+  $('#board').style.setProperty('--blur', blur.toFixed(1)+'px');
+  $('#board').style.setProperty('--veil', veil.toFixed(2));
+  $('#badge').textContent = (p>=1? '🔓 ': '🔒 ') + Math.round(p*100) + '% раскрыто';
+}
+
+function revealAllSequential(cb){
+  const remaining=[...document.querySelectorAll('.tile')].map((el,idx)=>idx);
+  for(let i=remaining.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [remaining[i],remaining[j]]=[remaining[j],remaining[i]]; }
+  let k=0; const timer=setInterval(()=>{
+    const idx=remaining[k++];
+    const el=document.querySelectorAll('.tile')[idx];
+    if(el && !el.classList.contains('open')){ el.classList.add('open'); tilesOpen++; updateRevealBadge(); }
+    if(k>=remaining.length){ clearInterval(timer); cb && cb(); }
+  }, REVEAL_INTERVAL);
+}
+
+// =================== ВОПРОСЫ =============================================
+function renderQ(){
+  const { i, total } = state;
+  const q = QUESTIONS[i];
+  setupBoardForQuestion();
+
+  const qEl=$('#qText'); qEl.textContent = q.text; qEl.style.animation = 'none'; requestAnimationFrame(()=>{ qEl.style.animation='fadeUp .5s ease both'; });
+
+  const opts=$('#opts'); opts.innerHTML='';
+  q.options.forEach((txt,idx)=>{
+    const b=document.createElement('button');
+    b.className='btn'; b.style.animationDelay = (0.05*idx)+'s';
+    b.innerHTML = `<b style="font-size:20px">${'ABCD'[idx]}.</b> <span style="font-size:19px">${txt}</span>`;
+    b.addEventListener('click', ()=>choose(idx));
+    opts.appendChild(b);
+    requestAnimationFrame(()=> b.classList.add('show'));
+  });
+  $('#step').textContent = `Вопрос ${i+1} из ${total}`;
+  const p = (state.i)/total*100; $('#bar').style.width = p+'%';
+  $('#progressText').textContent = `${state.solved}/${state.total}`;
+  $('#ring').style.setProperty('--p', `${Math.round((state.solved/state.total)*100)}%`);
+  $('#nextBtn').disabled = true; $('#nextBtn').style.opacity=.6;
+}
+
+function choose(idx){
+  if(lock) return;
+  const q=QUESTIONS[state.i];
+  const buttons=[...document.querySelectorAll('.btn')];
+  buttons.forEach((b,k)=>{
+    b.disabled = true;
+    if(k===q.correct) b.classList.add('ok');
+    if(k===idx && idx!==q.correct) b.classList.add('err');
+  });
+
+  const correct = idx===q.correct;
+  if(correct){
+    state.solved++; save(); toast('Верно! Картинка раскрывается…'); lock=true;
+    revealAllSequential(()=>{ lock=false; enableNext(); });
+  } else {
+    toast('Неверно. Попробуй другой вариант.');
+    enableNext();
+  }
+}
+
+function enableNext(){
+  const nb=$('#nextBtn'); nb.disabled=false; nb.style.opacity=1; nb.classList.add('cta');
+}
+
+function next(){
+  if(state.i < state.total-1){
+    state.i++; save(); renderQ();
+  } else { finish(); }
+}
+
+function finish(){
+  $('#bar').style.width='100%';
+  fireworks();
+  setTimeout(()=>toast('Готово! Все вопросы пройдены 🎉'), 350);
+}
+
+function restart(){
+  state = { i:0, solved:0, total:QUESTIONS.length }; save(); renderQ();
+}
+
+// =================== FIREWORKS (простые частицы) =========================
+function fireworks(){
+  const canvas=$('#fx'), ctx=canvas.getContext('2d');
+  let w=canvas.width=innerWidth, h=canvas.height=innerHeight;
+  const particles=[]; const N=180;
+  for(let i=0;i<N;i++){
+    particles.push({ x:w/2, y:h/3, vx:(Math.random()-0.5)*6, vy:(Math.random()-0.5)*6-2, life: 60+Math.random()*40, r:2+Math.random()*3 });
+  }
+  let t=0; function loop(){
+    t++; ctx.clearRect(0,0,w,h);
+    particles.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.vy+=0.04; p.life--; p.r*=0.99; ctx.globalAlpha=Math.max(0,p.life/100); ctx.beginPath(); ctx.arc(p.x,p.y,Math.max(0.5,p.r),0,Math.PI*2); ctx.fill(); });
+    if(t<120) requestAnimationFrame(loop); else ctx.clearRect(0,0,w,h);
+  }
+  loop();
+}
+
+// =================== ФОНОВОЕ ВИДЕО: экономия батареи =====================
+(function bgVideoPowerSave(){
+  const v=$('#bgvid');
+  if(!v) return;
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) v.pause(); else v.play().catch(()=>{}); });
+})();
+
+// =================== КЛАВА И КНОПКИ ======================================
+window.addEventListener('keydown', (e)=>{
+  if(e.key==='Enter'){ if(!lock && !$('#nextBtn').disabled) next(); }
+  const map={ '1':0,'2':1,'3':2,'4':3 };
+  if(map[e.key]!=null && !lock){ const b=document.querySelectorAll('.btn')[map[e.key]]; if(b) b.click(); }
+  if(e.key.toLowerCase()==='r'){ restart(); toast('Прогресс сброшен'); }
+});
+$('#nextBtn').addEventListener('click', ()=>{ if(!lock && !$('#nextBtn').disabled) next(); });
+$('#restartBtn').addEventListener('click', ()=>{ restart(); toast('Прогресс сброшен'); });
+
+// =================== ИНИЦИАЛИЗАЦИЯ =======================================
+(function init(){
+  load();
+  renderQ();
+})();
+</script>
+</body>
+</html>
+
